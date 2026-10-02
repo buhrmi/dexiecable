@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 3.0.0 - 2026-10-02
+
+### Changed
+
+- Moved the `subscribed_to` hook from the channel to the record. Private streams now declare their initial snapshot with the class-level `subscribed_to` macro on the model, e.g. `subscribed_to do |channel, params| ... end`; the block is evaluated in the record's context and receives the channel and the params the client sent. The `subscribed_to(channel, params)` instance method still exists, runs the registered blocks, and can be overridden (calling `super` to keep them) to share or customise a snapshot.
+- On `DexieChannel`, `subscribed_to` is now a class-level DSL that registers a handler for a public stream, e.g. `subscribed_to "feed" do |params| ... end`, evaluated in the channel's context.
+
 ## 2.0.2 - 2026-09-10
 
 ### Changed

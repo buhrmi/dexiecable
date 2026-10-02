@@ -70,6 +70,51 @@ module DexieCable
           end
         end
       end
+
+      # Declares what to push to a single subscriber when they subscribe to
+      # this record's stream, before any live mutation is delivered. The block
+      # runs in the record's context and receives the channel and the params
+      # sent by the client:
+      #
+      #   class User < ApplicationRecord
+      #     subscribed_to do |channel, params|
+      #       channel.table("notifications").bulkAdd(notifications.map(&:as_json_for_dexie))
+      #     end
+      #   end
+      #
+      # Declare it more than once to push several snapshots; blocks run in
+      # declaration order.
+      def subscribed_to(&block)
+        raise ArgumentError, "subscribed_to requires a block" if block.nil?
+
+        dexie_subscribed_to_blocks << block
+      end
+
+      # The blocks registered with +subscribed_to+, inherited from
+      # superclasses.
+      def dexie_subscribed_to_blocks
+        @dexie_subscribed_to_blocks ||=
+          if superclass.respond_to?(:dexie_subscribed_to_blocks)
+            superclass.dexie_subscribed_to_blocks.dup
+          else
+            []
+          end
+      end
+    end
+
+    # Called when a client subscribes to this record's private stream. Runs
+    # every block registered with the +subscribed_to+ macro in the record's
+    # context. Override in your model for full control, calling +super+ if you
+    # still want the registered blocks to run:
+    #
+    #   def subscribed_to(channel, params)
+    #     channel.table("notifications").bulkAdd(notifications.map(&:as_json_for_dexie))
+    #     super
+    #   end
+    def subscribed_to(channel, params)
+      self.class.dexie_subscribed_to_blocks.each do |block|
+        instance_exec(channel, params, &block)
+      end
     end
 
     private

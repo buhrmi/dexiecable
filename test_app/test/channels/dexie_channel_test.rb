@@ -9,43 +9,87 @@ class ArrayViaMessage < ApplicationRecord
   attr_accessor :recipients
 end
 
-class RecordingDexieChannel < DexieChannel
-  attr_reader :received_target, :received_params
+# Test model: pushes an initial snapshot via the `subscribed_to` block macro.
+class SubscribableMessage < ApplicationRecord
+  self.table_name = "messages"
 
-  def subscribed_to(target, params)
-    @received_target = target
-    @received_params = params
+  class << self
+    attr_accessor :last_subscription
+  end
+
+  subscribed_to do |channel, params|
+    self.class.last_subscription = [channel, params]
+    channel.table("messages").add(id: id, body: body)
+  end
+end
+
+# Test model: overrides the instance method and calls `super`, so the
+# registered blocks still run.
+class OverridingSubscribableMessage < ApplicationRecord
+  self.table_name = "messages"
+
+  subscribed_to do |channel, _params|
+    channel.table("from_blocks").add(id: id)
+  end
+
+  def subscribed_to(channel, params)
+    channel.table("from_method").add(id: id)
+    super
+  end
+end
+
+class RecordingDexieChannel < DexieChannel
+  # Public stream handler, evaluated in the channel's context.
+  subscribed_to "feed" do |params|
+    table("announcements").add(id: params["last_seq_id"])
   end
 end
 
 class DexieChannelTest < ActionCable::Channel::TestCase
   tests RecordingDexieChannel
 
-  test "subscribed_to receives the resolved record for private streams" do
-    message = Message.create!(body: "hello")
+  test "private streams run the subscribed_to blocks with the channel and params" do
+    message = SubscribableMessage.create!(body: "hello")
+    SubscribableMessage.last_subscription = nil
 
     token = RecordingDexieChannel.stream_token_for(message)
 
     subscribe
     perform :add_stream, stream: token, last_seq_id: 100
 
-    assert_equal message, subscription.received_target
-    assert_equal 100, subscription.received_params["last_seq_id"]
+    channel, params = SubscribableMessage.last_subscription
+    assert_same subscription, channel
+    assert_equal 100, params["last_seq_id"]
+
+    payload = transmissions.first
+    assert_equal "messages", payload["table"]
+    assert_equal :add, payload["ops"].first[:method]
+  end
+
+  test "an overridden subscribed_to can call super to run the registered blocks" do
+    message = OverridingSubscribableMessage.create!(body: "hello")
+
+    subscribe
+    perform :add_stream, stream: RecordingDexieChannel.stream_token_for(message)
+
+    assert_equal %w[from_method from_blocks], transmissions.map { |data| data["table"] }
   end
 
   test "expired stream tokens are rejected instead of falling back to a public stream" do
-    message = Message.create!(body: "hello")
+    message = SubscribableMessage.create!(body: "hello")
+    SubscribableMessage.last_subscription = nil
     token = RecordingDexieChannel.stream_token_for(message, expires_at: 1.second.ago)
 
     subscribe
     perform :add_stream, stream: token
 
     assert_no_streams
-    assert_nil subscription.received_target
+    assert_nil SubscribableMessage.last_subscription
   end
 
   test "stream tokens for a deleted record are rejected" do
-    message = Message.create!(body: "hello")
+    message = SubscribableMessage.create!(body: "hello")
+    SubscribableMessage.last_subscription = nil
     token = RecordingDexieChannel.stream_token_for(message)
     message.destroy
 
@@ -53,15 +97,26 @@ class DexieChannelTest < ActionCable::Channel::TestCase
     perform :add_stream, stream: token
 
     assert_no_streams
-    assert_nil subscription.received_target
+    assert_nil SubscribableMessage.last_subscription
   end
 
-  test "subscribed_to receives the stream name for public streams" do
+  test "public streams run the handler registered with subscribed_to" do
     subscribe
     perform :add_stream, stream: "feed", last_seq_id: 200
 
-    assert_equal "feed", subscription.received_target
-    assert_equal 200, subscription.received_params["last_seq_id"]
+    assert_has_stream RecordingDexieChannel.broadcasting_for("public:feed")
+
+    payload = transmissions.first
+    assert_equal "announcements", payload["table"]
+    assert_equal [{ "id" => 200 }], payload["ops"].first[:params]
+  end
+
+  test "public streams without a registered handler are ignored" do
+    subscribe
+    perform :add_stream, stream: "unhandled", last_seq_id: 300
+
+    assert_has_stream RecordingDexieChannel.broadcasting_for("public:unhandled")
+    assert_empty transmissions
   end
 
   test "syncs_to_dexie via: :recipients broadcasts to each recipient's stream" do

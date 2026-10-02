@@ -53,21 +53,28 @@ const subscription = subscribe(db);
 const unsubscribe = subscription.addStream(userStreamToken);
 ```
 
-### Subscription hook
+## What's new in 3.0
 
-A new `subscribed_to` hook to push initial data before any live mutation arrives. The first argument is the record the token was issued for, or the plain stream name for a public stream:
+### `subscribed_to` moved to the model
+
+The `subscribed_to` hook now lives on the record rather than on the channel. Private streams declare their initial snapshot on the record the token was issued for, and receive the channel plus any params sent from the client:
+
+```ruby
+class User < ApplicationRecord
+  subscribed_to do |channel, params|
+    channel.table("notifications").bulkAdd(notifications.map(&:as_json_for_dexie))
+  end
+end
+```
+
+Public streams register a handler by name in your channel. The block runs in the channel's context, so `table` and `transmit` are available:
 
 ```ruby
 class DexieChannel < ApplicationCable::Channel
   include DexieCable
 
-  def subscribed_to(record, params)
-    case record
-    when "feed"
-      table(record).bulkAdd(Announcement.for_stream(record).map(&:as_json_for_dexie))
-    when User
-      table("notifications").bulkAdd(record.notifications.map(&:as_json_for_dexie))
-    end
+  subscribed_to "feed" do |params|
+    table("announcements").bulkAdd(Announcement.for_stream("feed").map(&:as_json_for_dexie))
   end
 end
 ```
@@ -177,22 +184,46 @@ Add custom actions or push initial data directly on your channel:
 class DexieChannel < ApplicationCable::Channel
   include DexieCable
 
-  # Push a snapshot when a stream is added. `record` is a record for private
-  # streams, or the stream name (String) for public streams.
-  def subscribed_to(record, params)
-    case record
-    when User
-      table("notifications").bulkAdd(record.notifications.map(&:as_json_for_dexie))
-    when Conversation
-      table("messages").bulkAdd(record.messages.where("seq_id > ?", params[:last_seq_id]).map(&:as_json_for_dexie))
-    when String
-      table(record).bulkAdd(Announcement.for_stream(record).map(&:as_json_for_dexie))
-    end
+  # Push a snapshot when a public stream is added. The block receives the
+  # params sent from the client and runs in the channel's context, so
+  # `table(...)` and `transmit` are available.
+  subscribed_to "feed" do |params|
+    table("feed").bulkAdd(Announcement.for_stream("feed").map(&:as_json_for_dexie))
   end
 
-  # Any public method is a custom action the client can perform.
+  # Any public method is a custom action the client can perform. Always
+  # resolve records through the connection's actor, never from the payload:
+  # `Message.find(data["id"])` would let any client mark anyone's message
+  # read.
   def mark_as_read(data)
-    Message.find(data["id"]).update!(read: true)
+    current_user.messages.find(data["id"]).update!(read: true)
+  end
+end
+```
+
+Private streams declare their snapshot on the record itself, which is where the stream was opened for. The block runs in the record's context and receives the channel — so `channel.table(...)` transmits to just this subscriber — plus the params sent from the client:
+
+```ruby
+class User < ApplicationRecord
+  subscribed_to do |channel, params|
+    channel.table("notifications").bulkAdd(notifications.map(&:as_json_for_dexie))
+  end
+end
+
+class Conversation < ApplicationRecord
+  subscribed_to do |channel, params|
+    channel.table("messages").bulkAdd(messages.where("seq_id > ?", params[:last_seq_id]).map(&:as_json_for_dexie))
+  end
+end
+```
+
+Declare `subscribed_to` more than once to push several snapshots — the blocks run in declaration order. To share a snapshot across models, or take full control, override the instance method instead and call `super` to keep any registered blocks running:
+
+```ruby
+module HasNotifications
+  def subscribed_to(channel, params)
+    channel.table("notifications").bulkAdd(notifications.map(&:as_json_for_dexie))
+    super
   end
 end
 ```
@@ -209,7 +240,7 @@ Pass params from the client when adding a stream:
 subscription.addStream(userStream, { last_seq_id: 100 });
 ```
 
-`subscribed_to` runs after the stream is opened, and `table(...)` transmits to just this subscriber, so the snapshot arrives before any live mutation. Custom actions are triggered like any ActionCable action: `subscription.perform("mark_as_read", { id: 42 })`.
+`subscribed_to` runs after the stream is opened, and the snapshot it pushes (via `table(...)` on the channel, or `channel.table(...)` on the record) transmits to just this subscriber, so it arrives before any live mutation. Custom actions are triggered like any ActionCable action: `subscription.perform("mark_as_read", { id: 42 })`. The payload is client-controlled, so pass it through the authenticated actor — `current_user.messages.find(data["id"])`, not `Message.find(data["id"])`.
 
 #### Public streams
 

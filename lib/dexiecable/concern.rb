@@ -7,12 +7,18 @@ module DexieCable
   #   class DexieChannel < ApplicationCable::Channel
   #     include DexieCable
   #
-  #     # Push initial data when a private stream is added.
-  #     def subscribed_to(record, params)
-  #       case record
-  #       when User
-  #         table("notifications").bulkAdd(record.notifications.map(&:as_json_for_dexie))
-  #       end
+  #     # Push initial data when a public stream is added. The block runs in
+  #     # the channel's context, so +table+ and +transmit+ are available.
+  #     subscribed_to "feed" do |params|
+  #       table("announcements").bulkAdd(Announcement.for_stream("feed").map(&:as_json_for_dexie))
+  #     end
+  #   end
+  #
+  # Private streams push their initial data from the record itself:
+  #
+  #   class User < ApplicationRecord
+  #     def subscribed_to(channel, params)
+  #       channel.table("notifications").bulkAdd(notifications.map(&:as_json_for_dexie))
   #     end
   #   end
   #
@@ -39,6 +45,28 @@ module DexieCable
     def [](recipient)
       target = recipient.is_a?(String) ? "#{PUBLIC_STREAM_PREFIX}#{recipient}" : recipient
       ScopedChannel.new(self, target)
+    end
+
+    # Register a handler for a public stream. When a client subscribes to
+    # +name+ (for example +subscription.addStream("feed")+), the block is
+    # evaluated in the channel's context with the params sent by the client:
+    #
+    #   subscribed_to "feed" do |params|
+    #     table("announcements").bulkAdd(Announcement.for_stream("feed"))
+    #   end
+    def subscribed_to(name, &block)
+      dexie_subscribed_to_handlers[name.to_s] = block
+    end
+
+    # The registered public stream handlers. Subclasses inherit the handlers
+    # registered on their superclass.
+    def dexie_subscribed_to_handlers
+      @dexie_subscribed_to_handlers ||=
+        if superclass.respond_to?(:dexie_subscribed_to_handlers)
+          superclass.dexie_subscribed_to_handlers.dup
+        else
+          {}
+        end
     end
 
     # Returns a signed token for +target+ (a record). Send it to the client,
@@ -82,12 +110,12 @@ module DexieCable
       return unless record
 
       stream_for record
-      subscribed_to(record, params)
+      record.subscribed_to(self, params) if record.respond_to?(:subscribed_to)
     else
       return if token.blank?
 
       stream_from public_stream_name(token)
-      subscribed_to(token, params)
+      run_subscribed_to_handler(token, params)
     end
   end
 
@@ -108,13 +136,14 @@ module DexieCable
     stop_all_streams
   end
 
-  # Override to push initial data when a stream is added. +record+ is the
-  # resolved target — a record for private streams, or the stream name for
-  # public streams — and +params+ are any extra params sent from the client.
-  def subscribed_to(_record, _params)
-  end
-
   private
+
+  # Runs the handler registered with +subscribed_to+ for a public stream, in
+  # the channel's context.
+  def run_subscribed_to_handler(name, params)
+    handler = self.class.dexie_subscribed_to_handlers[name]
+    instance_exec(params, &handler) if handler
+  end
 
   # Distinguishes a signed stream token from a public stream name. A signed
   # token keeps a valid signature even after it expires, which is what lets us
