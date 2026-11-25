@@ -333,9 +333,11 @@ Internally, `syncs_to_dexie` sets up the following ActiveRecord callbacks:
 
 | Event | Action |
 |---|---|
-| `after_commit on: :create` | `channel.table(table).add(as_json_for_dexie)` |
-| `after_commit on: :update` | `channel.table(table).update(id, as_json_for_dexie.slice(*saved_changes.keys))` |
+| `after_commit on: :create` | `channel.table(table).upsert(id, as_json_for_dexie)` |
+| `after_commit on: :update` | `channel.table(table).upsert(id, as_json_for_dexie)` |
 | `after_commit on: :destroy` | `channel.table(table).delete(id)` |
+
+Both create and update use Dexie's `upsert`, so replays are idempotent: a create for a row the client already has patches it instead of throwing `ConstraintError`, and an update for a row the client missed inserts it. The full serialized payload is sent, so `upsert` can materialize a complete row when the client never received the create.
 
 #### Options
 

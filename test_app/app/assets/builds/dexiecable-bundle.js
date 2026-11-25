@@ -62,8 +62,22 @@ function replay(db, data) {
     return;
   }
   for (const op of data.ops) {
-    table = table[op.method](...op.params);
+    if (op.method === "upsert") {
+      upsert(table, ...op.params);
+    } else {
+      table = table[op.method](...op.params);
+    }
   }
+}
+function upsert(table, key, changes) {
+  if (typeof table.upsert === "function") {
+    return table.upsert(key, changes);
+  }
+  return table.update(key, changes).then((updated) => {
+    if (updated === 0) {
+      return table.put({ ...changes, id: key });
+    }
+  });
 }
 export {
   createConsumer,

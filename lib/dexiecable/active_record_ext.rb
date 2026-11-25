@@ -54,7 +54,8 @@ module DexieCable
           after_commit on: :create, **conditions do
             resolve_channels(via).each do |channel|
               next unless channel
-              channel.table(resolve_table(table)).add(resolve(serializer))
+
+              channel.table(resolve_table(table)).upsert(id, resolve(serializer))
             end
           end
         end
@@ -64,8 +65,7 @@ module DexieCable
             resolve_channels(via).each do |channel|
               next unless channel
 
-              changes = resolve(serializer).slice(*saved_changes.keys)
-              channel.table(resolve_table(table)).update(id, changes)
+              channel.table(resolve_table(table)).upsert(id, resolve(serializer))
             end
           end
         end

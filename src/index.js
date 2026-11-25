@@ -134,6 +134,29 @@ function replay(db, data) {
 
   // This is the entire replay magic 🤷
   for (const op of data.ops) {
-    table = table[op.method](...op.params);
+    if (op.method === "upsert") {
+      upsert(table, ...op.params);
+    } else {
+      table = table[op.method](...op.params);
+    }
   }
+}
+
+/**
+ * Dexie added `Table.upsert()` in 4.2.1. On older versions, emulate it:
+ * patch the record if it exists, otherwise insert it.
+ * @param {import("dexie").Table} table
+ * @param {any} key
+ * @param {object} changes
+ */
+function upsert(table, key, changes) {
+  if (typeof table.upsert === "function") {
+    return table.upsert(key, changes);
+  }
+
+  return table.update(key, changes).then((updated) => {
+    if (updated === 0) {
+      return table.put({ ...changes, id: key });
+    }
+  });
 }

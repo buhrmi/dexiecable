@@ -9,6 +9,16 @@ class ArrayViaMessage < ApplicationRecord
   attr_accessor :recipients
 end
 
+class ComputedPayloadMessage < ApplicationRecord
+  self.table_name = "messages"
+
+  syncs_to_dexie via: "computed_payload", only: [:update]
+
+  def as_json_for_dexie
+    super.merge(summary: body.upcase)
+  end
+end
+
 # Test model: pushes an initial snapshot via the `subscribed_to` block macro.
 class SubscribableMessage < ApplicationRecord
   self.table_name = "messages"
@@ -119,6 +129,22 @@ class DexieChannelTest < ActionCable::Channel::TestCase
     assert_empty transmissions
   end
 
+  test "updates include computed serializer fields" do
+    message = ComputedPayloadMessage.create!(body: "hello")
+    stream = DexieChannel.broadcasting_for("public:computed_payload")
+
+    message.update!(body: "updated")
+
+    assert_broadcasts(stream, 1)
+    payload = ActiveSupport::JSON.decode(broadcasts(stream).first)
+    operation = payload.fetch("ops").first
+    assert_equal "upsert", operation.fetch("method")
+    assert_equal message.id, operation.fetch("params").first
+    assert_equal "updated", operation.fetch("params").last.fetch("body")
+    assert_equal "UPDATED", operation.fetch("params").last.fetch("summary")
+    assert_equal message.created_at.as_json, operation.fetch("params").last.fetch("created_at")
+  end
+
   test "syncs_to_dexie via: :recipients broadcasts to each recipient's stream" do
     recipient_a = Message.create!(body: "recipient a")
     recipient_b = Message.create!(body: "recipient b")
@@ -135,6 +161,7 @@ class DexieChannelTest < ActionCable::Channel::TestCase
 
     payload = ActiveSupport::JSON.decode(broadcasts(stream_a).first)
     assert_equal "messages", payload["table"]
-    assert_equal "add", payload["ops"].first["method"]
+    assert_equal "upsert", payload["ops"].first["method"]
+    assert_equal record.id, payload["ops"].first["params"].first
   end
 end
