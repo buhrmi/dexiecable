@@ -8,6 +8,7 @@
 
 <div id="custom-messages"></div>
 <div id="proc-messages"></div>
+<div id="private-messages"></div>
 
 <script type="module">
   import Dexie from "dexie";
@@ -18,21 +19,29 @@
   db.version(1).stores({
     messages: "id, body",
     custom_messages: "id, body",
-    proc_messages: "id, body"
+    proc_messages: "id, body",
+    private_messages: "id, body"
   });
 
   // Expose for system tests
   window.Dexie = Dexie;
   window.dexieDB = db;
 
-  // Subscribe to DexieCable and start streaming the public message channel
-  const subscription = subscribe(db);
+  // Subscribe to DexieCable and start streaming the public message channel.
+  // The marker lets system tests wait until the subscription is connected.
+  const subscription = subscribe(db, {
+    connected() { document.body.dataset.dexieConnected = "true"; }
+  });
   subscription.addStream("<%= j(@dexie_stream) %>");
+  <% if @dexie_private_stream.present? %>
+  subscription.addStream("<%= j(@dexie_private_stream) %>");
+  <% end %>
 
   // Display messages from IndexedDB via liveQuery
   const messagesDiv = document.getElementById("messages");
   const customDiv = document.getElementById("custom-messages");
   const procDiv = document.getElementById("proc-messages");
+  const privateDiv = document.getElementById("private-messages");
 
   Dexie.liveQuery(() => db.messages.toArray()).subscribe({
     next: (messages) => {
@@ -51,6 +60,13 @@
   Dexie.liveQuery(() => db.proc_messages.toArray()).subscribe({
     next: (messages) => {
       procDiv.innerHTML = messages.map(m => `<p class="proc" data-id="${m.id}">${m.body}</p>`).join("");
+    },
+    error: (err) => console.error("liveQuery error:", err)
+  });
+
+  Dexie.liveQuery(() => db.private_messages.toArray()).subscribe({
+    next: (messages) => {
+      privateDiv.innerHTML = messages.map(m => `<p class="private" data-id="${m.id}">${m.body}</p>`).join("");
     },
     error: (err) => console.error("liveQuery error:", err)
   });
