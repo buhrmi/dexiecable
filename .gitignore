@@ -1,3 +1,4 @@
 *.gem
 node_modules
 bun.lock
+test_app/log/*.log
