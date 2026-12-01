@@ -106,7 +106,7 @@ import { subscribe } from "dexiecable";
 import { db } from "./db";
 
 const subscription = subscribe(db);
-// Stream tokens come from the server: DexieChannel.stream_token_for(target)
+// Stream tokens come from the server: target.to_stream_token
 subscription.addStream(streamToken);
 ```
 
@@ -135,23 +135,17 @@ class DexieChannel < ApplicationCable::Channel
 end
 ```
 
-Stream tokens are signed with the application secret, so a client can only subscribe to streams the server has issued for it:
+Stream tokens are signed with the application secret, so a client can only subscribe to streams the server has issued for it. Generate one on the record itself:
 
 ```ruby
-DexieChannel.stream_token_for(target)
-```
-
-For an ActiveRecord model it returns a signed GlobalID (Rails' `signed_id`):
-
-```ruby
-DexieChannel.stream_token_for(current_user)
+current_user.to_stream_token
 # => "signed global id"
 ```
 
 Tokens never expire by default. Pass `expires_in:` or `expires_at:` to limit a token's lifetime:
 
 ```ruby
-DexieChannel.stream_token_for(current_user, expires_in: 1.day)
+current_user.to_stream_token(expires_in: 1.day)
 ```
 
 An expired token, or one whose record no longer exists, is rejected. Only plain strings are treated as public stream names.
@@ -322,7 +316,7 @@ class Message < ApplicationRecord
 end
 ```
 
-Broadcasts go out over `DexieChannel`, the channel DexieCable provides. On the client, subscribe to it and add the stream token returned by `DexieChannel.stream_token_for(target)`:
+Broadcasts go out over `DexieChannel`, the channel DexieCable provides. On the client, subscribe to it and add the stream token returned by `record.to_stream_token`:
 
 ```js
 const subscription = subscribe(db);

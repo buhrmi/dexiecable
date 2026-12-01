@@ -117,6 +117,24 @@ module DexieCable
       end
     end
 
+    # Returns a signed token the client passes to +subscription.addStream+ to
+    # receive this record's stream. Tokens never expire by default; pass
+    # +expires_in:+ (a duration) or +expires_at:+ (a time) to limit their
+    # lifetime.
+    def to_stream_token(expires_at: nil, expires_in: nil)
+      options = { for: STREAM_TOKEN_PURPOSE }
+
+      if expires_at
+        options[:expires_at] = expires_at
+      elsif expires_in
+        options[:expires_in] = expires_in
+      else
+        options[:expires_at] = nil # never expire
+      end
+
+      to_sgid_param(**options)
+    end
+
     private
 
     def resolve_channels(via = nil)

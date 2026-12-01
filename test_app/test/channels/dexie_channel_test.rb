@@ -62,7 +62,7 @@ class DexieChannelTest < ActionCable::Channel::TestCase
     message = SubscribableMessage.create!(body: "hello")
     SubscribableMessage.last_subscription = nil
 
-    token = RecordingDexieChannel.stream_token_for(message)
+    token = message.to_stream_token
 
     subscribe
     perform :add_stream, stream: token, last_seq_id: 100
@@ -80,7 +80,7 @@ class DexieChannelTest < ActionCable::Channel::TestCase
     message = OverridingSubscribableMessage.create!(body: "hello")
 
     subscribe
-    perform :add_stream, stream: RecordingDexieChannel.stream_token_for(message)
+    perform :add_stream, stream: message.to_stream_token
 
     assert_equal %w[from_method from_blocks], transmissions.map { |data| data["table"] }
   end
@@ -88,7 +88,7 @@ class DexieChannelTest < ActionCable::Channel::TestCase
   test "expired stream tokens are rejected instead of falling back to a public stream" do
     message = SubscribableMessage.create!(body: "hello")
     SubscribableMessage.last_subscription = nil
-    token = RecordingDexieChannel.stream_token_for(message, expires_at: 1.second.ago)
+    token = message.to_stream_token(expires_at: 1.second.ago)
 
     subscribe
     perform :add_stream, stream: token
@@ -100,7 +100,7 @@ class DexieChannelTest < ActionCable::Channel::TestCase
   test "stream tokens for a deleted record are rejected" do
     message = SubscribableMessage.create!(body: "hello")
     SubscribableMessage.last_subscription = nil
-    token = RecordingDexieChannel.stream_token_for(message)
+    token = message.to_stream_token
     message.destroy
 
     subscribe

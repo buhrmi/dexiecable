@@ -25,7 +25,7 @@ module DexieCable
   # The client subscribes to that channel and adds streams dynamically:
   #
   #   subscribe(db)                 # subscribes to "DexieChannel"
-  #   subscription.addStream(DexieChannel.stream_token_for(current_user))
+  #   subscription.addStream(current_user.to_stream_token)
   #   subscription.addStream("feed") # plain strings are public streams
   #
   extend ActiveSupport::Concern
@@ -67,25 +67,6 @@ module DexieCable
         else
           {}
         end
-    end
-
-    # Returns a signed token for +target+ (a record). Send it to the client,
-    # which passes it to +subscription.addStream+.
-    #
-    # Tokens never expire by default. Pass +expires_in:+ (a duration) or
-    # +expires_at:+ (a time) to limit a token's lifetime.
-    def stream_token_for(target, expires_at: nil, expires_in: nil)
-      options = { for: STREAM_TOKEN_PURPOSE }
-
-      if expires_at
-        options[:expires_at] = expires_at
-      elsif expires_in
-        options[:expires_in] = expires_in
-      else
-        options[:expires_at] = nil # never expire
-      end
-
-      target.to_sgid_param(**options)
     end
   end
 

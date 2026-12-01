@@ -38,7 +38,7 @@ export function setConsumer(c) {
  *
  * Streams are added and removed dynamically after the subscription is
  * established. `addStream()` accepts a signed token (the value returned by
- * `DexieChannel.stream_token_for(target)` on the server) or a plain string,
+ * `record.to_stream_token` on the server) or a plain string,
  * which becomes a public stream. It also accepts extra params that are
  * forwarded to the server's `subscribed_to` hook, and returns a function
  * that removes the stream. `removeAllStreams()` stops every current stream
